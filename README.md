@@ -1,8 +1,10 @@
 # EPLMC
 
-EPLMC is a Haskell model checker for Sujata Ghosh's EPL logic. It checks what
-agents know, how public observations change that knowledge, and what happens
-when a protocol is installed.
+EPLMC is a Haskell model checker for the EPL logic described in
+[Hidden protocols: Modifying our expectations in an evolving world](https://doi.org/10.1016/j.artint.2013.12.001),
+published in *Artificial Intelligence* (2014). It checks what agents know,
+how public observations change that knowledge, and what happens when a protocol
+is installed.
 
 You describe the possible worlds, the facts true in them, what agents can
 distinguish, and which event sequences each world expects. EPLMC checks a
