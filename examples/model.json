@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "actual_world": 0,
+  "worlds": [
+    {"id": 0, "propositions": ["door_open"], "expectation": "Knock+Bell"},
+    {"id": 1, "propositions": [], "expectation": "Knock"}
+  ],
+  "agents": [
+    {"id": 1, "classes": [[0, 1]]}
+  ],
+  "formulas": [
+    "door_open",
+    "know[1] door_open",
+    "observe[Bell] know[1] door_open"
+  ]
+}

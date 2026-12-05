@@ -1,0 +1,11 @@
+-- Explicit and symbolic libraries, command-line interface, and regression tests.
+packages:
+    core/eplmc-core.cabal
+    symbolic/eplmc-symbolic.cabal
+    cli/eplmc-cli.cabal
+    tests/eplmc-tests.cabal
+
+-- Build configuration
+optimization: 1
+tests: True
+benchmarks: False

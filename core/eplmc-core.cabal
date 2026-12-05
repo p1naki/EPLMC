@@ -1,0 +1,50 @@
+cabal-version:      3.0
+name:               eplmc-core
+version:            0.1.0.0
+synopsis:           Explicit-state model checking for EPL logic
+description:
+    Formula evaluation, epistemic models, observation automata, protocol
+    updates, and the maintained Alex/Happy input specifications for EPL.
+category:           Logic
+license:            MIT
+license-file:       LICENSE
+author:             Pinaki Chakraborty
+build-type:         Simple
+
+extra-source-files:
+    src/*.x
+    src/*.y
+
+library
+    hs-source-dirs:   src
+    exposed-modules:
+        BoolForm
+        ObExpr
+        PrtExpr
+        Util
+        EPLSyntax
+        EPLInput
+        EPLNames
+        EPLMC
+        Ob2DFA
+        Observation
+        ObNFA
+        EPLFormParser
+        BFormParser
+        ObParser
+        PrtParser
+    other-modules:
+        POLToken
+        BoolToken
+        ObToken
+        PrtToken
+    build-depends:
+        base >=4.14 && <5,
+        array >=0.5 && <0.6,
+        containers >=0.6 && <0.9,
+        search-algorithms >=0.3 && <0.4
+    build-tool-depends:
+        alex:alex >=3.2 && <4,
+        happy:happy >=1.20 && <3
+    default-language: Haskell2010
+    ghc-options:      -Wall

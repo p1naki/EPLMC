@@ -1,0 +1,41 @@
+cabal-version:      3.0
+name:               eplmc-cli
+version:            0.1.0.0
+synopsis:           Command-line executable for EPLMC
+description:
+    Interactive explicit and symbolic model checking. Load a JSON model and formulas,
+    validate the input, and evaluate further formulas against the loaded model.
+category:           Logic
+license:            MIT
+license-file:       LICENSE
+author:             Pinaki Chakraborty
+build-type:         Simple
+
+executable eplmc
+    hs-source-dirs:   app
+    main-is:          Main.hs
+    other-modules:    ModelInput
+    build-depends:
+        base >=4.14 && <5,
+        aeson >=2.0 && <3,
+        bytestring >=0.10 && <0.13,
+        containers >=0.6 && <0.9,
+        eplmc-core ^>=0.1.0.0,
+        eplmc-symbolic ^>=0.1.0.0
+    default-language: Haskell2010
+    ghc-options:      -Wall
+
+test-suite input-regression
+    type:             exitcode-stdio-1.0
+    hs-source-dirs:   test app
+    main-is:          Main.hs
+    other-modules:    ModelInput
+    build-depends:
+        base >=4.14 && <5,
+        aeson >=2.0 && <3,
+        bytestring >=0.10 && <0.13,
+        containers >=0.6 && <0.9,
+        eplmc-core ^>=0.1.0.0,
+        eplmc-symbolic ^>=0.1.0.0
+    default-language: Haskell2010
+    ghc-options:      -Wall
