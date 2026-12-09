@@ -1,7 +1,7 @@
 -- | Build a model from Boolean conditions without listing its worlds.
 -- State variables may distinguish worlds even when their EPL facts agree.
 module EPLSymbolic.State
-    ( StateModelSpec(..), StateModel, StateSet, compileStateModel
+    ( StateModelSpec(..), StateModel(..), StateSet(..), compileStateModel
     , satisfyStates, isTrueAtState, memberState
     ) where
 

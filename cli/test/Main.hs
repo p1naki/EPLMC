@@ -18,10 +18,11 @@ data Expected = Result Bool | Results [(String, Bool)] | ErrorContaining String
 -- | Report failed cases and return a nonzero exit status if any fail.
 main :: IO ()
 main = do
-    outcomes <- mapM runCase cases
+    outcomes <- mapM runCase (cases ++ symbolicCases)
     malformed <- decodeModel "{broken json"
     missingFile <- loadModel ""
     loaded <- decodeModel (BL.toStrict (encode (document [])))
+    symbolic <- decodeModel (BL.toStrict (encode (symbolicDocument [])))
     let followups = case loaded of
             Left _ -> False
             Right model ->
@@ -30,10 +31,17 @@ main = do
                 && checkFormula model "1" == Right True
                 && isError (checkFormula model "false & know[99] 1")
                 && isError (checkFormula model "know[")
+        symbolicFollowups = case symbolic of
+            Left _ -> False
+            Right model -> checkFormula model "know[1] secret" == Right False
+                && checkFormula model "update[reveal,0] observe[Bell] know[1] secret" == Right True
+                && checkFormula model "know[1] secret" == Right False
+                && isError (checkFormula model "true | know[99] secret")
         results = outcomes ++
             [ ("malformed JSON", isError malformed)
             , ("file read error", isError missingFile)
             , ("new formulas reuse the original model", followups)
+            , ("symbolic follow-ups reuse the original model", symbolicFollowups)
             ]
         failures = [name | (name, passed) <- results, not passed]
     if null failures
@@ -185,3 +193,71 @@ withProtocol expression formula = document
 isError :: Either a b -> Bool
 isError (Left _) = True
 isError (Right _) = False
+
+-- | The four-world research example has an unobservable state variable that
+-- changes expectations independently of the proposition being checked.
+symbolicDocument :: [(Key, Value)] -> Value
+symbolicDocument fields = Object (foldr (uncurry KeyMap.insert) symbolicFields fields)
+
+symbolicFields :: KeyMap.KeyMap Value
+symbolicFields = KeyMap.fromList
+    [ ("version", toJSON (2 :: Int))
+    , ("variables", toJSON ["secret_bit", "mode" :: String])
+    , ("constraint", "true")
+    , ("actual_state", object ["secret_bit" .= True, "mode" .= True])
+    , ("propositions", object ["secret" .= ("secret_bit" :: String)])
+    , ("agents", toJSON [object ["id" .= (1 :: Int), "observes" .= ([] :: [String])]])
+    , ("expectations", toJSON [guarded "mode" "Tick*.Bell", guarded "~mode" "Tick*.Knock"])
+    , ("formula", "update[reveal,0] observe[Bell] know[1] secret")
+    , ("protocols", object ["reveal" .= object
+        ["events" .= [object ["id" .= (0 :: Int), "protocol" .= ("?secret.Bell" :: String)],
+                      object ["id" .= (1 :: Int), "protocol" .= ("?~secret.Knock" :: String)]],
+         "agents" .= [agent 1 [[0,1]]]]])
+    ]
+
+guarded :: String -> String -> Value
+guarded guard expression = object ["when" .= guard, "expectation" .= expression]
+
+symbolicCases :: [(String, Value, Expected)]
+symbolicCases =
+    [ good "symbolic protocol and observation" [] True
+    , good "observation alone does not reveal the secret" [("formula", "observe[Bell] know[1] secret")] False
+    , good "indistinguishable protocol events" [("formula", "update[reveal,0] know[1] secret")] False
+    , good "nested star, update and observation" [("formula", "observe[Tick*.Bell] update[reveal,0] observe[Bell] know[1] secret")] True
+    , good "empty observation" [("formula", "observe[@] false")] True
+    , good "epsilon observation" [("formula", "observe[$] secret")] True
+    , good "state variable is not a proposition" [("formula", "mode")] False
+    , good "selected state matters" [("actual_state", object ["secret_bit" .= False, "mode" .= True]), ("formula", "secret")] False
+    , good "observed state variable gives knowledge" [("agents", toJSON [object ["id" .= (1 :: Int), "observes" .= ["secret_bit" :: String]]]), ("formula", "know[1] secret")] True
+    , good "coverage only within domain" [("constraint", "mode"), ("expectations", toJSON [guarded "mode" "Bell"])] True
+    , bad "duplicate variables" [("variables", toJSON ["mode", "mode" :: String])] "variables"
+    , bad "invalid variable name" [("variables", toJSON ["Secret" :: String])] "variables"
+    , bad "unknown constraint name" [("constraint", "absent")] "constraint"
+    , bad "unknown name in skipped branch" [("constraint", "true | absent")] "constraint"
+    , bad "modal constraint" [("constraint", "know[1] secret_bit")] "constraint"
+    , bad "empty domain" [("constraint", "false")] "constraint"
+    , bad "incomplete assignment" [("actual_state", object ["mode" .= True])] "actual_state"
+    , bad "extra assignment" [("actual_state", object ["mode" .= True, "secret_bit" .= True, "extra" .= False])] "actual_state"
+    , bad "assignment outside domain" [("constraint", "~mode")] "actual_state"
+    , bad "non-Boolean assignment" [("actual_state", object ["mode" .= ("true" :: String), "secret_bit" .= True])] "actual_state"
+    , bad "unknown proposition variable" [("propositions", object ["secret" .= ("absent" :: String)])] "propositions"
+    , bad "bad proposition name" [("propositions", object ["Secret" .= ("mode" :: String)])] "propositions"
+    , bad "unknown observed variable" [("agents", toJSON [object ["id" .= (1 :: Int), "observes" .= ["absent" :: String]]])] "agents[0].observes"
+    , bad "duplicate observed variable" [("agents", toJSON [object ["id" .= (1 :: Int), "observes" .= ["mode", "mode" :: String]]])] "agents[0].observes"
+    , bad "missing expectation coverage" [("expectations", toJSON [guarded "mode" "Bell"])] "expectations"
+    , bad "overlapping expectations" [("expectations", toJSON [guarded "true" "Bell", guarded "mode" "Knock"])] "expectations[1].when"
+    , bad "empty expectation language" [("expectations", toJSON [guarded "true" "@"]) ] "expectations[0].expectation"
+    , bad "bad expectation syntax" [("expectations", toJSON [guarded "true" "Bell+"]) ] "expectations[0].expectation"
+    , bad "unknown expectation variable" [("expectations", toJSON [guarded "absent" "Bell"]) ] "expectations[0].when"
+    , bad "unknown formula agent" [("formula", "true | know[99] secret")] "formula: unknown agent"
+    , bad "unknown formula protocol" [("formula", "update[absent,0] secret")] "UnknownProtocol"
+    , bad "unknown formula event" [("formula", "update[reveal,99] secret")] "UnknownEvent"
+    , bad "both formula fields" [("formulas", toJSON ["secret" :: String])] "not both"
+    , ("symbolic list order, duplicates and original model", Object
+          (KeyMap.insert "formulas" (toJSON ["secret", "know[1] secret", "secret" :: String])
+              (KeyMap.delete "formula" symbolicFields)),
+          Results [("secret", True), ("know[1] secret", False), ("secret", True)])
+    ]
+  where
+    good name fields result = (name, symbolicDocument fields, Result result)
+    bad name fields fragment = (name, symbolicDocument fields, ErrorContaining fragment)

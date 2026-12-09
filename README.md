@@ -1,39 +1,17 @@
 # EPLMC
 
-EPLMC is a Haskell model checker for the EPL logic described in
-[Hidden protocols: Modifying our expectations in an evolving world](https://doi.org/10.1016/j.artint.2013.12.001),
-published in *Artificial Intelligence* (2014). It checks what agents know,
-how public observations change that knowledge, and what happens when a protocol
-is installed.
-
-You describe the possible worlds, the facts true in them, what agents can
-distinguish, and which event sequences each world expects. EPLMC checks a
-formula at a selected world.
-
-There are two ways to supply a model:
-
-| Input | How worlds are described | CLI evaluator |
-| --- | --- | --- |
-| JSON version 1 | A list of worlds and agent partitions | Explicit |
-| JSON version 2 | Boolean variables and conditions | Symbolic, using BDDs |
-
-The Haskell library also lets you convert an explicit model to a symbolic one.
-Both evaluators support Boolean formulas, knowledge, regular observations, and
-protocol updates, including nested combinations.
-
-- [Quick start](#quick-start)
-- [Explicit models](#explicit-models-json-version-1)
-- [Symbolic models](#symbolic-models-json-version-2)
-- [Formulas and observations](#formulas-and-observations)
-- [Protocol updates](#protocol-updates)
-- [Haskell library](#haskell-library)
-- [How symbolic checking works](#how-symbolic-checking-works)
-- [Tests and current verification](#tests-and-current-verification)
-- [Source layout](#source-layout)
+EPLMC is a Haskell model checker for Epistemic Protocol Logic (EPL). In an EPL
+model, each possible world has an expectation that specifies which sequences of
+events can occur there. When agents observe a public event, they can rule out
+worlds whose expectations are incompatible with what they have seen. EPLMC
+checks what the agents know after such observations and how their knowledge
+changes when a protocol replaces their expectations. The logic is described in
+[Hidden protocols: Modifying our expectations in an evolving world](https://doi.org/10.1016/j.artint.2013.12.001).
 
 ## Quick start
 
-You need GHC and Cabal. From the repository root, run:
+With GHC and Cabal installed, you can build EPLMC and open its interactive
+prompt from the repository root.
 
 ```text
 cabal update
@@ -41,54 +19,45 @@ cabal build all
 cabal run eplmc-cli:exe:eplmc
 ```
 
-Cabal builds the declared dependencies, including the Alex and Happy parser
-generators. Generated Haskell belongs in `dist-newstyle/`; the maintained lexer
-and parser sources are the `.x` and `.y` files in `core/src/`.
-
-At the prompt, load the included [example](examples/model.json):
+The door example has two worlds. In the first, the door is open and the agent
+expects either a knock or a bell. In the second, the door is closed and the
+agent expects only a knock. The open-door world is the actual one. The file
+includes three formulas, which EPLMC checks when it loads the model.
 
 ```text
-:help for help menu
 eplmc> :load examples/model.json
 door_open	True
 know[1] door_open	False
 observe[Bell] know[1] door_open	True
-eplmc> ~door_open
-~door_open	False
+```
+
+The first two results express the difference between the door being open and
+agent 1 knowing that it is open. Initially the agent considers both worlds
+possible. A bell rules out the closed-door world, so the agent then knows that
+the door is open. A knock is consistent with both worlds. We can check its
+effect at the same prompt because each formula starts from the original model.
+
+```text
+eplmc> observe[Knock] know[1] door_open
+observe[Knock] know[1] door_open	False
 eplmc> :q
 ```
 
-These are the expected results. In this model, the door is open at world 0 and
-closed at world 1. Agent 1 initially considers both worlds possible, so it does
-not know that the door is open. Only world 0 expects `Bell`. After observing
-`Bell`, world 1 is ruled out and the agent knows the door is open.
+The `:load` command accepts an absolute path or a path relative to the
+directory where EPLMC was launched. Paths containing spaces use the same
+syntax without quotation marks. If a file fails to load, the prompt keeps
+the previous model for further queries.
 
-| Prompt input | Action |
-| --- | --- |
-| `:load filename.json` | Validate a model, check its formulas, and retain it |
-| An EPL formula | Check it against the retained model and selected world |
-| `:help` | Show the command menu |
-| `:q` or `:quit` | Exit |
+The command `:help` displays the menu. Either `:q` or `:quit` closes the
+session, as does end of input. The command `cabal run eplmc-cli:exe:eplmc -- --help`
+displays the menu before opening the prompt.
 
-End of input also exits. For startup help, run
-`cabal run eplmc-cli:exe:eplmc -- --help`; the prompt opens after the menu.
+## Explicit models (JSON version 1)
 
-Paths are relative to the directory where you started the program. Enter paths
-containing spaces directly after `:load `, without adding quotes. A failed load
-leaves the previous model available.
-
-Every formula starts from the original loaded model. Observations and updates
-inside one formula do not change the model used for the next formula. Results
-contain the original formula, a tab, and `True` or `False`. Whitespace within a
-displayed formula is replaced with spaces. Errors go to stderr; the prompt
-continues after an input error.
-
-The CLI currently provides this interactive interface. Noninteractive `check`
-and `validate` commands are not implemented.
-
-## Explicit models: JSON version 1
-
-This is the complete model used above:
+Version 1 describes the worlds individually. In the door example, the entries
+for worlds 0 and 1 specify what is true in each world and which observations
+are possible there. The agent's `classes` specify which of those worlds the
+agent can distinguish. [Door example](examples/model.json)
 
 ```json
 {
@@ -109,28 +78,35 @@ This is the complete model used above:
 }
 ```
 
-- `actual_world` selects an existing world by its integer identifier.
-- `worlds` must be nonempty, with distinct identifiers. Each world lists the
-  propositions true there; all others are false.
-- `expectation` is an observation expression describing possible event sequences.
-  Its language must be nonempty. The empty word, written `$`, is allowed.
-- Each agent has a distinct integer `id`. Its `classes` partition all worlds:
-  every world must appear exactly once, and no class may be empty. Worlds in
-  the same class are indistinguishable to that agent.
+The explicit evaluator checks each formula at the world selected by
+`actual_world`. A valid model has at least one world and gives each world a
+distinct integer ID. At a given world, the listed propositions are true and
+all other propositions are false. Its expectation admits at least one event
+sequence, which can be the empty sequence (`$`).
 
-For example, `[[0, 1]]` means that the agent cannot distinguish the two worlds.
-Changing it to `[[0], [1]]` lets the agent distinguish them.
+Each agent has a distinct integer ID and a partition of the worlds. Every
+world belongs to exactly one class in that partition, and each class is nonempty.
+Here, `[[0, 1]]` places worlds 0 and 1 in the same class. If we change the
+partition to `[[0], [1]]`, the agent can distinguish the two worlds and already
+knows that the door is open before either event occurs.
 
-Both input versions require either a nonempty `formulas` array of strings or
-one `formula` string. Supplying both fields is an error. Formula order and
-duplicates are preserved, and every formula is validated before the file is
-accepted. An error in the second formula is identified as `formulas[1]`.
+Both versions of the JSON format accept exactly one of two fields for queries.
+The `formula` field holds one string, and `formulas` holds a nonempty array of
+strings. EPLMC validates the entire file before accepting it, then prints one
+line per formula in the order supplied, including duplicates. Each line
+contains the formula and its Boolean result (`True` or `False`), separated by a tab.
+EPLMC prints whitespace within the formula as spaces and sends errors to
+standard error. For instance, `formulas[1]` identifies an error in the second
+formula.
 
-## Symbolic models: JSON version 2
+## Symbolic models (JSON version 2)
 
-Version 2 describes worlds using Boolean assignments. It builds BDDs directly,
-without first making a list of all worlds. Save the following as, for example,
-`symbolic-model.json`, then use `:load symbolic-model.json`.
+Version 2 describes worlds through Boolean variables and conditions. This is
+useful when a condition describes many worlds that would otherwise have to be
+listed separately. EPLMC builds binary decision diagrams (BDDs) directly from
+those conditions. In the door model, the single variable `door` distinguishes
+the same two worlds as before. If the following model is saved as
+`symbolic-model.json`, `:load symbolic-model.json` gives the same three results.
 
 ```json
 {
@@ -154,117 +130,97 @@ without first making a list of all worlds. Save the following as, for example,
 }
 ```
 
-This describes the same two possibilities as the explicit example. Its expected
-results are also `True`, `False`, and `True`.
+The `variables` field gives each state variable a distinct name. The
+`constraint` selects the assignments that represent valid worlds and admits at
+least one assignment. Here it is `true`, so either value of `door` is possible.
+The `actual_state` field selects one valid assignment by giving a JSON Boolean
+for every declared variable, with no extra keys. If the variable list is empty,
+`{}` is the only assignment.
 
-| Field | Meaning |
-| --- | --- |
-| `variables` | Distinct names for the Boolean state variables |
-| `constraint` | A condition selecting which assignments are valid worlds |
-| `actual_state` | The selected world, assigning a JSON Boolean to every variable |
-| `propositions` | EPL proposition names mapped to conditions over state variables |
-| `agents` | Distinct agent IDs, each with an `observes` list of variable names |
-| `expectations` | Rules pairing a `when` condition with an `expectation` expression |
+Formulas refer to the propositions defined over these variables. The entry
+`"door_open": "door"` makes the proposition `door_open` true in precisely the
+worlds where `door` is true. An unlisted proposition is false. A state variable
+can also distinguish worlds that agree on all propositions but have different
+expectations.
 
-All fields in the example are required, except that `formula` may replace
-`formulas`. The optional `protocols` field works in either input version.
+Each agent has a distinct integer ID and an `observes` list. Two valid worlds
+are indistinguishable to that agent iff they agree on every variable in the
+list. In the example the list is empty, so both worlds look alike to agent 1.
+If the list contains `door`, the agent can distinguish them and
+`know[1] door_open` holds in the selected state.
 
-Conditions use declared variable names, `true`, `false`, `~`, `&`, `|`, and
-parentheses. They cannot contain knowledge, observations, updates, or numbered
-atoms. The constraint must allow at least one world. An empty variable list
-describes one possible assignment, represented by `"actual_state": {}`.
+In the door model, the same state variable also determines the expectation.
+The `when` condition `door` selects the open-door world, while `~door` selects the
+closed-door world. EPLMC uses BDDs to check that exactly one rule applies
+at every valid world. Each rule supplies an expectation with a nonempty
+language.
 
-The selected state must assign every declared variable, contain no extra
-variables, and satisfy the constraint. Use JSON Booleans such as `true`,
-not strings such as `"true"`.
-
-State variables and EPL propositions have different roles. Here, `door` is a
-variable and `door_open` is the fact queried by formulas. Variables do not
-automatically become propositions. Unlisted propositions are false. Extra
-variables can distinguish worlds that have the same facts but different
-expectations or agent information.
-
-Two valid worlds are indistinguishable to an agent when they agree on every
-variable in that agent's `observes` list. An empty list makes all valid worlds
-indistinguishable. In the example, changing `observes` to `["door"]` makes
-`know[1] door_open` true at the selected state.
-
-Exactly one expectation rule must apply at each valid world. Conditions may
-neither overlap nor leave a gap within the constraint. Every expectation
-expression must have a nonempty language. These checks use BDDs; they do not
-enumerate worlds.
+Conditions in `constraint`, `propositions`, and `when` use declared variable
+names, `true`, `false`, `~`, `&`, `|`, and parentheses. A version 2 file
+contains all the fields in the example, with `formula` as the alternative to
+`formulas` for a single query. Both versions also accept an optional
+`protocols` field.
 
 ## Formulas and observations
 
-### Formula syntax
+Both evaluators accept the same formulas. The Boolean operators are `~` for
+negation, `&` for conjunction, and `|` for disjunction, with constants `true`
+and `false`. A proposition such as `door_open` expresses a fact at a world.
+The formula `know[1] door_open` holds when that fact is true at every world
+agent 1 considers possible. The other two modalities, `observe` and `update`,
+allow a formula to refer to knowledge after a public observation or a protocol
+installation. All three modalities can be nested.
 
-| Formula | Meaning |
-| --- | --- |
-| `true`, `false` | Boolean constants |
-| `door_open` | A named proposition |
-| `1` | A legacy numbered proposition |
-| `~p` | Negation |
-| `p & q` | Conjunction |
-| `p \| q` | Disjunction |
-| `know[1] p` | Agent 1 knows `p` |
-| `observe[Bell] p` | `p` holds after every feasible observation matching `Bell` |
-| `update[announcement,0] p` | Install event 0 of the named protocol, then check `p` |
+Negation and the modalities bind more tightly than `&`, which binds more
+tightly than `|`. The binary operators associate to the left. For example,
+`know[1] (p | q)` says that the agent knows the disjunction. In
+`know[1] p | q`, only `p` is within the scope of `know[1]`.
 
-Negation and modalities bind more tightly than `&`, which binds more tightly
-than `|`. Binary Boolean operators associate to the left. Parentheses group
-formulas: `know[1] (p | q)` differs from `know[1] p | q`.
-
-Proposition and state-variable names start with a lowercase ASCII letter.
-Event names start with an uppercase ASCII letter. Names may then contain ASCII
-letters, digits, or underscores, and are case-sensitive. Examples include
-`door_open`, `p2`, `Bell`, and `DoorOpened2`. EPL keywords are reserved.
-
-Legacy integer propositions remain supported. Version 1 accepts integers or
-strings naming integers in its proposition lists. Version 2 accepts strings
-naming integers as keys in `propositions`. World, agent, and protocol-event
-identifiers are integers within the platform's `Int` range.
+Proposition and state-variable names start with a lowercase ASCII letter, and
+event names start with an uppercase ASCII letter. The remaining characters
+can be ASCII letters, digits, or underscores. Names are case-sensitive. The
+words `true`, `false`, `know`, `observe`, and `update` are reserved. Older
+models can use numbered propositions such as `1`. Version 1 accepts integers
+or digit strings in a world's proposition list, and version 2 accepts digit
+strings as keys in `propositions`. World, agent, and protocol-event IDs lie
+within the range of a Haskell `Int`.
 
 ### Observation expressions
 
-| Expression | Accepted event sequences |
-| --- | --- |
-| `Bell` | One event named `Bell` |
-| `Knock+Bell` | Either `Knock` or `Bell` |
-| `Knock.Bell` | `Knock` followed by `Bell` |
-| `Knock*` | Zero or more `Knock` events |
-| `(Knock+Bell)*` | Any finite sequence of those two events, including the empty sequence |
-| `$` | Only the empty sequence |
-| `@` | No sequence |
+An observation is a finite sequence of events. Each event name denotes one
+event, so `DoorOpened` is a single event and `Knock.Bell` is a knock followed
+by a bell. The expression `Knock+Bell` allows either event, and `Knock*`
+allows any number of knocks, including zero. Repetition (`*`) binds more
+tightly than sequence (`.`), which binds more tightly than choice (`+`).
+Parentheses change the grouping. For example, `(Knock+Bell)*` accepts every
+finite sequence of knocks and bells. Whitespace between tokens is optional.
 
-Precedence is repetition `*`, then sequence `.`, then choice `+`.
-An event label is atomic: `Bell` is one event, and `Bell.DoorOpened` is two.
-Whitespace is ignored between tokens; a sequence still needs its dots.
+The expression `$` accepts only the empty sequence (epsilon), while `@`
+denotes the empty language. These are the input conventions for both JSON
+formats. The legacy Haskell `Show ObExpr` instance prints the two symbols in
+reverse. The formula parser accepts parentheses around any observation. In
+standalone expectation and protocol strings, a single event is written `Bell`.
+Compound forms such as `(Knock+Bell)*` also allow parentheses there.
 
-Observations reveal which worlds remain possible; they do not create facts.
-Observing `Bell` does not itself make a proposition named `bell` true.
+An observed sequence is feasible at a world if the sequence is a prefix of
+a word that its expectation accepts. The prefix can be the whole word. For example,
+a world expecting `Bell.Knock` remains possible after `Bell`, with `Knock`
+still to come. The facts at that world remain the same. What the agent can
+infer depends on which other worlds survive the observation.
 
-A word is feasible at a world when its expectation has a continuation after that
-word. For example, a world expecting `Bell.Knock` survives observing `Bell`,
-with `Knock` still expected. The observation expression in the formula must
-accept the complete observed word.
-
-`observe[expression] formula` checks every feasible matching word, not just one
-chosen word. If there is no feasible match at the selected world, the formula
-is true. Repetition is handled without imposing a word-length limit.
-
-Inside EPL formulas, parentheses can group observations freely. The standalone
-expectation and protocol parsers retain more restricted grouping: use `Bell`
-rather than a redundant `(Bell)`. Compound forms such as `(Knock+Bell)` and
-`(Knock+Bell)*` are supported.
-
-The input convention is **`@` for the empty language and `$` for epsilon**.
-The legacy Haskell `Show ObExpr` output reverses these symbols; do not use that
-display as a serialization format.
+In `observe[expression] p`, the expression matches the complete observed
+sequence. The formula holds if `p` is true after every feasible matching
+sequence at the selected world. In the door model,
+`observe[Knock+Bell] know[1] door_open` is false because the knock leaves
+both worlds possible. If there is no feasible match, the formula is vacuously
+true.
 
 ## Protocol updates
 
-An optional `protocols` object names finite protocol models. For example, set
-`protocols` in either model file to:
+A protocol specifies how to replace the expectations at worlds where a
+protocol event is available. In the door model, we can make the availability
+of such an event depend on whether the door is open. The following object is
+the value of the optional `protocols` field in either version of the model.
 
 ```json
 {
@@ -279,38 +235,43 @@ An optional `protocols` object names finite protocol models. For example, set
 }
 ```
 
-Then add this formula to the file, or enter it after loading:
+The test `?door_open` makes event 0 available only in the open-door world.
+At that world, installation replaces the expectation `Knock+Bell` with `Bell`.
+The protocol has just one event, so the agent can rule out the closed-door
+world as soon as the protocol is installed. After reloading the file,
+`update[announcement,0] know[1] door_open` returns `True` even before the
+agent hears a bell.
 
-```text
-update[announcement,0] know[1] door_open
-```
+Protocol expressions use the event names and regular operations of observation
+expressions, including `$` and `@`. They also allow Boolean tests such as
+`?(door_open&ready)`. A test consumes no event and leaves the facts unchanged.
+A protocol expression can denote the empty language. If the designated event
+is unavailable at the selected world, the update formula is vacuously true.
 
-The Boolean test `?door_open` enables this event only where the door is open.
-At the selected world in either example, the result is `True`. The installed
-expectation is `Bell`.
+A protocol contains at least one event and gives each event a distinct integer
+ID. Its agents are exactly the agents of the model, and each agent's classes
+partition the protocol events. A protocol name starts with an ASCII letter or
+underscore. Later characters can also be digits. EPL keywords are reserved.
+EPLMC checks all supplied protocols, including unused events, and reports
+references to unknown protocols or event IDs.
 
-Protocols use the same event, choice, sequence, repetition, and `@/$` notation,
-with Boolean tests such as `?door_open` or `?(door_open&ready)`. Tests consume
-no event and do not change facts. Installation replaces the previous
-expectations. If the designated event cannot apply, the update formula is true.
-
-Each protocol needs a nonempty list of distinct event IDs. Its agents must
-match the model's agents, and each agent's classes must partition the protocol
-events. Protocol expressions may describe an empty language. All supplied
-protocols are validated, including unused events.
-
-Protocol names start with an ASCII letter or underscore, followed by ASCII
-letters, digits, or underscores. EPL keywords cannot be protocol references.
-Unknown protocol or event references are input errors.
+With two protocol events, an agent can remain uncertain after installation and
+learn which event occurred from a later observation. The research examples
+illustrate this with a protocol that expects a bell when a secret holds and a
+knock otherwise. [Explicit model](examples/research-v1.json) · [Symbolic model](examples/research-v2.json)
 
 ## Haskell library
 
-Use `eplmc-core` for the explicit evaluator and `eplmc-symbolic` for BDD
-evaluation. Start an interactive session with `cabal repl eplmc-core` or
-`cabal repl eplmc-symbolic`. The following examples are Haskell source;
-in GHCi, use `:{` and `:}` around multiline definitions.
+The command `cabal repl eplmc-core` opens the explicit evaluator in GHCi, and
+`cabal repl eplmc-symbolic` opens the symbolic evaluator. The examples below
+use the symbolic library. In GHCi, `:{` and `:}` delimit a multiline definition.
 
-### Build a symbolic model directly
+### Direct symbolic input
+
+The library type `StateModelSpec` expresses the same conditions as JSON
+version 2. In this example, `door` is a condition on the state variable and
+`doorOpen` is the proposition used in the formula. We can compile the model
+once and check `afterBell` at the assignment where the door is open.
 
 ```haskell
 import BoolForm (Proposition(..))
@@ -335,116 +296,112 @@ description = Symbolic.StateModelSpec
         ]
     }
 
+afterBell :: EPLForm Int
+afterBell = PO (ObLit "Bell") (Kn (Agt 1) doorOpen)
+
 result :: Either Symbolic.SymbolicError Bool
 result = do
     model <- Symbolic.compileStateModel description
-    Symbolic.isTrueAtState model [("door", True)]
-        (PO (ObLit "Bell") (Kn (Agt 1) doorOpen))
+    Symbolic.isTrueAtState model [("door", True)] afterBell
 -- Right True
 ```
 
-Conditions in `StateModelSpec` use the Boolean constructors of `EPLForm Int`:
-`Top`, `Prp (NamedProp name)`, `Ng`, `Conj`, and `Disj`.
-`Disj []` represents false. In these conditions, names refer to state variables.
+The condition language uses `Top`, `Prp (NamedProp name)`, `Ng`, `Conj`, and
+`Disj`, with `Disj []` for false. When several assignments are of interest,
+`satisfyStates model formula` computes the satisfying set once. The resulting
+`StateSet` retains the variable names and the constraint, so
+`memberState [("door", True)] resultSet` can test an assignment against that
+set. Both `memberState` and `isTrueAtState` report incomplete assignments,
+extra or repeated variables, and assignments outside the constraint.
 
-Compile once and reuse the model. `satisfyStates model formula` returns a
-`StateSet` without listing assignments. Query it with
-`memberState [("door", True)] resultSet`. The result retains its original
-model's variable names and constraint. Missing, repeated, or extra variables,
-and assignments outside the constraint, are errors.
+### Explicit model conversion
 
-### Convert an explicit model
-
-With the imports above, also import `EpExpM(..)` from `EPLMC`:
+An explicit model can also serve as input to the symbolic evaluator. The
+function `compileModel` assigns a binary code to each world ID, so worlds with
+identical facts retain their separate identities. The following example checks
+the same `afterBell` formula at world 0.
 
 ```haskell
 import EPLMC (EpExpM(..))
 
 explicitModel :: EpExpM Int
-explicitModel = Mo [0,1] [Agt 1]
-    [(0,[NamedProp "door_open"]),(1,[])]
-    [(0,ObAlt (ObLit "Knock") (ObLit "Bell")),(1,ObLit "Knock")]
-    [(Agt 1,[[0,1]])]
+explicitModel = Mo [0, 1] [Agt 1]
+    [(0, [NamedProp "door_open"]), (1, [])]
+    [(0, ObAlt (ObLit "Knock") (ObLit "Bell")), (1, ObLit "Knock")]
+    [(Agt 1, [[0, 1]])]
 
 explicitResult :: Either Symbolic.SymbolicError Bool
 explicitResult = do
     model <- Symbolic.compileModel explicitModel
-    Symbolic.isTrueAt model 0
-        (PO (ObLit "Bell") (Kn (Agt 1) doorOpen))
+    Symbolic.isTrueAt model 0 afterBell
 -- Right True
 ```
 
-`compileModel` validates the explicit model and assigns binary codes to its
-world IDs, independently of their facts. Worlds with equal proposition values
-remain distinct. This conversion reads the supplied world list.
+For a converted model, `satisfy model formula` returns a `WorldSet` represented
+by a BDD. The query `memberWorld world resultSet` tests a single original ID.
+When a list is needed, `worldSetMembers resultSet` enumerates the satisfying
+IDs in their original order. The function `satisfyingWorlds model formula`
+combines evaluation and enumeration, while `worldSetNodeCount resultSet`
+measures the size of the result diagram.
 
-| Function | Result |
-| --- | --- |
-| `satisfy model formula` | A BDD-backed `WorldSet` |
-| `memberWorld world resultSet` | Whether an original world ID belongs to that set |
-| `worldSetMembers resultSet` | Satisfying IDs in their original model order |
-| `satisfyingWorlds model formula` | Evaluation followed by that enumeration |
-| `worldSetNodeCount resultSet` | Size of the result diagram, not total model memory |
+Symbolic construction and evaluation return `Either SymbolicError a`.
+The evaluator validates references throughout the formula, including branches
+that are unreachable at the selected world. The explicit function
+`EPLMC.isTrueAt` returns a `Bool` and assumes a valid model with complete
+world tables and agent partitions.
 
-Symbolic construction and queries return `Either SymbolicError ...`.
-Malformed models and unknown world, agent, or protocol-event references are
-errors. Formula references are checked even in branches that cannot be reached.
+### Formula parsing
 
-The explicit `EPLMC.isTrueAt` API remains available and returns `Bool`. It
-assumes a well-formed model and uses partial lookups; callers constructing
-models by hand must establish those invariants.
-
-### Parse formula text
+A formula that names a protocol refers to a definition supplied by the model.
+The library first parses the formula text with `EPLFormParser.parseEPL`, then
+resolves those references with `EPLInput.resolveEPL`.
 
 ```haskell
 parseEPL :: String -> Either ParseError ParsedFormula
 resolveEPL :: ProtocolEnv -> ParsedFormula -> Either ResolveError (EPLForm Int)
 ```
 
-Import `parseEPL` from `EPLFormParser`, and the remaining types and
-`resolveEPL` from `EPLInput`. Parse first, then resolve against a
-`Map String (PrtM Int)` of named protocols. Use an empty map when no protocols
-are referenced. Parsing reports source locations; resolution checks protocol
-and selected-event references.
+A syntax error includes its source location. During resolution, the protocol
+environment supplies a `Map String (PrtM Int)` in which the resolver looks up
+each protocol name and checks the selected event ID. An empty map suffices for
+formulas without protocol references. The standalone `parseObExpr` and
+`parsePrtExpr` functions can throw exceptions. The CLI catches these when
+reading a model and identifies the JSON field containing the error.
 
-The standalone `parseObExpr` and `parsePrtExpr` APIs are legacy parsers that
-can throw exceptions. The CLI contains those exceptions and reports the
-offending JSON field.
+## Symbolic evaluation
 
-## How symbolic checking works
+The symbolic evaluator uses the `decision-diagrams` package to represent sets
+of worlds and relations between them. A BDD shares repeated parts of a Boolean
+condition. Conjunction intersects the sets of worlds satisfying its two
+arguments, and negation takes the complement within the valid worlds. For a
+knowledge query, a counterexample at a world is an indistinguishable world
+where `p` is false. The evaluator finds the worlds with such a counterexample
+for agent 1 and takes their complement to obtain the worlds satisfying
+`know[1] p`.
 
-A binary decision diagram (BDD) represents a set of Boolean assignments, sharing
-common parts of the conditions. The symbolic evaluator uses these diagrams for
-world sets and agent relations.
+A public observation has two effects that matter for the next query. It
+restricts the possible worlds and determines what remains of their
+expectations. Worlds with the same expectation share a nondeterministic finite
+automaton (NFA). At each step all expectation automata consume the same event,
+so a knowledge query compares worlds under a common observation history.
+The explicit evaluator explores combinations of active NFA states.
+The symbolic evaluator represents these combinations with BDDs and searches
+backwards from accepted observations where the queried formula fails. At each
+step it adds the states from which one event leads to a state already in the
+set. The search ends when the set stops growing, even when repetition admits
+arbitrarily long observations.
 
-- **Boolean formulas:** combine or complement sets of worlds. Complements are
-  restricted to the valid worlds in the current model.
-- **Knowledge:** find related worlds where the body is false. The formula holds
-  where no such counterexample exists.
-- **Observations:** worlds with equal expectations share a nondeterministic finite
-  automaton (NFA). BDDs describe which NFA states are active. Every expectation
-  automaton consumes the same event at each step.
-- **Observation search:** start with states where an accepted observation makes
-  the body false, then repeatedly add states that can reach a failure in one
-  event. Stop when the BDD no longer changes. This handles repetition and cycles
-  without listing words or all combinations of active NFA states.
-- **Protocol updates:** add event variables and combine world and event
-  relations, without building a list of every world–event pair.
+For a protocol update, the evaluator introduces fresh variables for the
+protocol events and uses them to combine world and event relations without
+listing every world–event pair. Separate variables represent the observation
+history. Both the BDDs and the number of distinct expectations produced by
+protocol tests can grow exponentially.
 
-Knowledge inside an observation compares worlds under the same observation
-history. Protocol event variables remain separate from variables recording that
-history. The explicit evaluator instead explores distinct combinations of
-remaining NFA states, and provides a reference for small-model comparisons.
+## Regression tests
 
-BDD evaluation uses the `decision-diagrams` package. Symbolic representation
-does not guarantee a smaller or faster computation: BDDs can grow exponentially,
-as can the list of distinct expectation expressions produced by protocol tests.
-Direct symbolic input avoids enumerating the initial worlds; requesting
-`worldSetMembers` for a converted explicit model still enumerates its results.
-
-## Tests and current verification
-
-From the repository root:
+The three regression suites cover the core library, the JSON interface, and
+the symbolic evaluator. The following commands run them from the repository
+root. Cabal builds their dependencies, including the parsers, as needed.
 
 ```text
 cabal test eplmc-tests:test:regression
@@ -452,57 +409,57 @@ cabal test eplmc-cli:test:input-regression
 cabal test eplmc-symbolic:test:symbolic-regression
 ```
 
-These commands build dependencies as needed, including generated parsers.
+The symbolic suite constructs its models and formulas in Haskell, so it can
+also run directly through GHC. On models with up to three worlds, it compares
+the two evaluators for every valuation of one proposition and every agent
+partition. Since the evaluators share the NFA implementation, the suite also
+checks cases with independently derived answers.
 
-| Suite | Coverage |
-| --- | --- |
-| Core | Parsing, precedence, errors, automata operations, observations, and updates |
-| CLI | Version 1 JSON validation, formula lists, references, and follow-up queries |
-| Symbolic | Comparisons with the explicit evaluator, known expected results, nested observations and updates, and NFA operations |
+On 6 December 2026, all four packages built with GHC 9.10.3. The suites passed
+105 core, 92 CLI input, and 5,691 symbolic checks. The symbolic suite
+included 1,120 comparisons between direct symbolic input and explicit models,
+alongside cases with invalid inputs and a 70-variable model. The CLI checks
+for both research examples covered follow-up formulas and retention of the
+previous model after a failed load.
 
-The symbolic suite constructs models and formulas directly in Haskell. It can
-therefore run through GHC without generating parser sources. It includes all
-valuations of one proposition and all agent partitions for up to three worlds,
-along with cases that check shared observation history and large symbolic
-protocol products.
-
-**Verification status after adding direct symbolic input:** the existing 4,544
-symbolic regression cases passed. Ten additional direct-library checks passed,
-including small explicit comparisons and a 70-variable model. Those ten checks
-were run separately and are not yet part of the repository's regression suite.
-The new version 2 JSON/CLI path has not yet been built or run; broader version 2
-input regressions remain outstanding.
+The optional `eplmc-symbolic:bench:paper-bench` benchmark measures the time
+taken to construct models and check formulas as the world space, observation
+language, or protocol product grows. Cabal excludes benchmarks from normal
+builds.
 
 ## Source layout
 
-| Location | Purpose |
+The repository contains four Cabal packages and a collection of example model
+files. [Cabal project](cabal.project)
+
+| Directory | Contents |
 | --- | --- |
-| [core/](core/) | Explicit model checking, shared syntax, parsers, and automata |
-| [symbolic/](symbolic/) | BDD construction, evaluation, observation search, and symbolic tests |
-| [cli/](cli/) | Interactive prompt, JSON loading, and CLI tests |
-| [tests/](tests/) | Core and observation regression tests |
-| [examples/model.json](examples/model.json) | Complete version 1 example |
-| [cabal.project](cabal.project) | The four local Cabal packages |
+| [core/](core/) | Explicit evaluator, shared EPL types, parsers, and automata |
+| [symbolic/](symbolic/) | Symbolic evaluator, model construction, tests, and benchmark |
+| [cli/](cli/) | Interactive prompt, JSON reader, and input tests |
+| [tests/](tests/) | Regression tests for EPL and observations |
+| [examples/](examples/) | JSON models for the interactive prompt |
 
-Useful starting points are [EPLMC.hs](core/src/EPLMC.hs) for explicit evaluation,
-[EPLSyntax.hs](core/src/EPLSyntax.hs) for formulas and protocols,
-[EPLSymbolic.hs](symbolic/src/EPLSymbolic.hs) for the symbolic API,
-[State.hs](symbolic/src/EPLSymbolic/State.hs) for direct model construction, and
-[ModelInput.hs](cli/app/ModelInput.hs) for JSON input.
+The two public evaluator modules are [EPLMC](core/src/EPLMC.hs) and
+[EPLSymbolic](symbolic/src/EPLSymbolic.hs). They share the formula and
+protocol types in [EPLSyntax](core/src/EPLSyntax.hs). The CLI reads JSON
+through [ModelInput](cli/app/ModelInput.hs), and direct symbolic construction
+uses the [State module](symbolic/src/EPLSymbolic/State.hs).
 
-Lexer and parser changes belong in `core/src/*.x` and `core/src/*.y`.
-Preserve the existing input `@/$` mappings for compatibility. Keep logical
-semantics unchanged when improving names or documentation.
+The maintained lexer and parser definitions are the `.x` and `.y` files in
+`core/src/`. During a build, Cabal invokes Alex and Happy and writes the
+generated Haskell under `dist-newstyle/`.
 
-For lower-level automata work, `Ob2DFA.findWitness` distinguishes malformed DFAs,
-no witness, and an accepted empty word using
+For work on the automata themselves, `Ob2DFA.findWitness` returns
 `Either DfaError (Maybe ObservationWord)`. An `ObservationWord` is a list of
-atomic event names. Prefer the checked DFA functions to legacy partial wrappers.
-The legacy `publicObservationWitnesses` helper is not a complete EPL observation
-enumerator. `ObservationBackend` and `EPLMC.isTrueAtWith` allow alternative
-observation-language implementations within the explicit evaluator.
+event names. A malformed deterministic finite automaton yields a `Left` error,
+whereas `Right Nothing` means that the automaton accepts no word. The result
+`Right (Just [])` is a witness for the empty word. The legacy
+`publicObservationWitnesses` function returns a selection of witnesses.
+The explicit evaluator accepts an alternative `ObservationBackend` through
+`EPLMC.isTrueAtWith`.
 
-## License
+## Licence
 
-[MIT](LICENSE). Each package includes its own license file.
-
+EPLMC is distributed under the [MIT licence](LICENSE). Each Cabal package
+includes a copy.

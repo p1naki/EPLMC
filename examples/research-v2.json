@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "variables": ["secret_bit", "mode"],
+  "constraint": "true",
+  "actual_state": {"secret_bit": true, "mode": true},
+  "propositions": {"secret": "secret_bit"},
+  "agents": [{"id": 1, "observes": []}],
+  "expectations": [
+    {"when": "mode", "expectation": "Tick*.Bell"},
+    {"when": "~mode", "expectation": "Tick*.Knock"}
+  ],
+  "protocols": {
+    "reveal": {
+      "events": [
+        {"id": 0, "protocol": "?secret.Bell"},
+        {"id": 1, "protocol": "?~secret.Knock"}
+      ],
+      "agents": [{"id": 1, "classes": [[0, 1]]}]
+    }
+  },
+  "formulas": [
+    "secret",
+    "know[1] secret",
+    "observe[Bell] know[1] secret",
+    "update[reveal,0] know[1] secret",
+    "update[reveal,0] observe[Bell] know[1] secret",
+    "observe[Tick*.Bell] update[reveal,0] observe[Bell] know[1] secret"
+  ]
+}

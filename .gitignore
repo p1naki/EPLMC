@@ -24,3 +24,6 @@ cabal.project.local~
 
 # Local working instructions
 /AGENTS.md
+
+# Local papers and research material
+/papers/

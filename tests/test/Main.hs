@@ -119,7 +119,8 @@ checks =
     , ("product retains both matching labels", case DFA.convertProductChecked choice choice of
           Right dfa -> acceptsDfa dfa "A" && acceptsDfa dfa "B"
           Left _ -> False)
-    , ("empty language under alternative", acceptsObservation (ObAlt ObDel (ObLit "A")) "a")
+    , ("empty language under alternative", acceptsObservation (ObAlt ObDel (ObLit "A")) "A"
+          && not (acceptsObservation (ObAlt ObDel (ObLit "A")) "a"))
     , ("empty language on left of concatenation", rejectsSamples (ObCat ObDel (ObLit "A")))
     , ("empty language on right of concatenation", rejectsSamples (ObCat (ObLit "A") ObDel))
     , ("star of empty language", acceptsObservation (ObStar ObDel) ""

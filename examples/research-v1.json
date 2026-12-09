@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "actual_world": 3,
+  "worlds": [
+    {"id": 0, "propositions": [], "expectation": "Tick*.Knock"},
+    {"id": 1, "propositions": ["secret"], "expectation": "Tick*.Knock"},
+    {"id": 2, "propositions": [], "expectation": "Tick*.Bell"},
+    {"id": 3, "propositions": ["secret"], "expectation": "Tick*.Bell"}
+  ],
+  "agents": [{"id": 1, "classes": [[0, 1, 2, 3]]}],
+  "protocols": {
+    "reveal": {
+      "events": [
+        {"id": 0, "protocol": "?secret.Bell"},
+        {"id": 1, "protocol": "?~secret.Knock"}
+      ],
+      "agents": [{"id": 1, "classes": [[0, 1]]}]
+    }
+  },
+  "formulas": [
+    "secret",
+    "know[1] secret",
+    "observe[Bell] know[1] secret",
+    "update[reveal,0] know[1] secret",
+    "update[reveal,0] observe[Bell] know[1] secret",
+    "observe[Tick*.Bell] update[reveal,0] observe[Bell] know[1] secret"
+  ]
+}

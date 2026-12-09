@@ -28,6 +28,24 @@ library
     default-language: Haskell2010
     ghc-options:      -Wall
 
+benchmark paper-bench
+    type:             exitcode-stdio-1.0
+    hs-source-dirs:   bench src
+    main-is:          Main.hs
+    other-modules:
+        EPLSymbolic.BDD
+        EPLSymbolic.Model
+        EPLSymbolic.State
+        EPLSymbolic.Observation
+        EPLSymbolic.Evaluate
+    build-depends:
+        base >=4.14 && <5,
+        containers >=0.6 && <0.9,
+        decision-diagrams >=0.2 && <0.3,
+        eplmc-core ^>=0.1.0.0
+    default-language: Haskell2010
+    ghc-options:      -Wall -rtsopts -with-rtsopts=-T
+
 test-suite symbolic-regression
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test

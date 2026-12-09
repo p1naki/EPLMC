@@ -4,6 +4,7 @@
 module Main (main) where
 
 import Data.Either (isLeft)
+import Data.Bits (testBit)
 import Data.List (nub, sort)
 import BoolForm (Proposition(..), BForm(..))
 import EPLSyntax (EPLForm(..), PrtM(..))
@@ -23,6 +24,7 @@ main = case [label | (label, passed) <- checks, not passed] of
 checks :: [(String, Bool)]
 checks = semanticChecks ++ observationChecks ++ nfaReaderChecks
     ++ validationChecks ++ staticComparisons ++ dynamicComparisons
+    ++ stateComparisons ++ stateValidation
 
 p, q :: Proposition
 p = NamedProp "door_open"
@@ -340,3 +342,95 @@ agrees label model formula = (label, case Symbolic.compileModel model >>= \m -> 
     Left _ -> False
     Right result -> Symbolic.worldSetMembers result ==
         [world | world <- worldsOf model, Explicit.isTrueAt model world formula])
+
+-- | Direct descriptions and explicit lists denote the same worlds. The hidden
+-- variable changes expectations without changing p, including after nesting.
+stateComparisons :: [(String, Bool)]
+stateComparisons =
+    [("direct state " ++ show (observed, restricted, variant, number, world),
+        case Symbolic.compileStateModel spec of
+            Left _ -> False
+            Right model -> Symbolic.isTrueAtState model (assignment world) formula
+                == Right (Explicit.isTrueAt explicit world formula))
+    | observed <- [[], ["x"], ["hidden"], ["x", "hidden"]]
+    , restricted <- [False, True]
+    , (variant, (left, right)) <- zip [0 :: Int ..]
+        [(a, b), (choice, a), (ObStar choice, ObEps), (ObCat choice c, ObCat a c)]
+    , let domain = if restricted then Disj [var "x", var "hidden"] else Top
+          worlds = [w | w <- [0..3], not restricted || w /= 0]
+          spec = Symbolic.StateModelSpec ["x", "hidden"] domain [(p, var "x")]
+              [(agent, observed)] [(var "hidden", left), (Ng (var "hidden"), right)]
+          explicit = Explicit.Mo worlds [agent]
+              [(w, [p | testBit w 0]) | w <- worlds]
+              [(w, if testBit w 1 then left else right) | w <- worlds]
+              [(agent, [[w | w <- worlds, key w == signature]
+                       | signature <- nub (map key worlds)])]
+          key w = [value | (name, value) <- assignment w, name `elem` observed]
+    , (number, formula) <- zip [0 :: Int ..]
+        [Prp p, knowsP, Ng knowsP, PO choice knowsP, PO (ObStar choice) (PO c knowsP),
+         Kn agent (PO a (Prp p)), PU (testProtocol, -9) knowsP,
+         PO choice (PU (replacement, 4) (PO b knowsP)),
+         PU (eventProtocol [[-9, 12]], -9) (PO ObEps knowsP),
+         PU (replacement, 4) (PU (testProtocol, -9) (PO b knowsP))]
+    , world <- worlds]
+  where
+    assignment w = [("x", testBit w 0), ("hidden", testBit w 1)]
+
+var :: String -> EPLForm Int
+var = Prp . NamedProp
+
+stateValidation :: [(String, Bool)]
+stateValidation =
+    [ bad "duplicate variables" base { Symbolic.stateVariables = ["x", "x"] }
+    , bad "invalid variable" base { Symbolic.stateVariables = ["X"] }
+    , bad "unknown constraint name" base { Symbolic.stateConstraint = var "absent" }
+    , bad "validate skipped branch" base { Symbolic.stateConstraint = Disj [Top, var "absent"] }
+    , bad "reject modal condition" base { Symbolic.stateConstraint = Kn agent Top }
+    , bad "reject numeric condition" base { Symbolic.stateConstraint = Prp (P 1) }
+    , bad "empty valid domain" base { Symbolic.stateConstraint = falsehood }
+    , bad "unknown proposition variable" base { Symbolic.statePropositions = [(p, var "absent")] }
+    , bad "duplicate propositions" base { Symbolic.statePropositions = [(p, Top), (p, Top)] }
+    , bad "unknown observed variable" base { Symbolic.stateAgents = [(agent, ["absent"])] }
+    , bad "duplicate observed variable" base { Symbolic.stateAgents = [(agent, ["x", "x"])] }
+    , bad "duplicate agents" base { Symbolic.stateAgents = [(agent, []), (agent, [])] }
+    , bad "unknown expectation guard" base { Symbolic.stateExpectations = [(var "absent", a)] }
+    , bad "overlapping expectations" base { Symbolic.stateExpectations = [(Top, a), (var "x", b)] }
+    , bad "missing expectations" base { Symbolic.stateExpectations = [] }
+    , bad "incomplete coverage" base { Symbolic.stateExpectations = [(var "x", a)] }
+    , bad "empty language" base { Symbolic.stateExpectations = [(Top, ObDel)] }
+    , ("coverage ignores invalid worlds", succeeds base
+          { Symbolic.stateConstraint = var "x", Symbolic.stateExpectations = [(var "x", a)] })
+    , ("overlap outside domain allowed", succeeds base
+          { Symbolic.stateConstraint = var "x", Symbolic.stateExpectations = [(Top, a), (Ng (var "x"), b)] })
+    , ("zero variables describe one world", succeeds base
+          { Symbolic.stateVariables = [], Symbolic.statePropositions = [], Symbolic.stateAgents = [] })
+    , badAssignment "missing assignment" []
+    , badAssignment "extra assignment" [("x", True), ("extra", False)]
+    , badAssignment "duplicate assignment" [("x", True), ("x", False)]
+    , ("assignment outside constraint", case Symbolic.compileStateModel base
+          { Symbolic.stateConstraint = var "x" } of
+          Left _ -> False
+          Right model -> isLeft (Symbolic.isTrueAtState model [("x", False)] Top))
+    , ("sets retain variable names", case Symbolic.compileStateModel base >>= \m -> Symbolic.satisfyStates m (Prp p) of
+          Left _ -> False
+          Right states -> Symbolic.memberState [("x", True)] states == Right True
+              && Symbolic.memberState [("x", False)] states == Right False
+              && isLeft (Symbolic.memberState [("wrong", True)] states))
+    , ("direct queries validate unreachable formula branches", case Symbolic.compileStateModel base of
+          Left _ -> False
+          Right model -> Symbolic.isTrueAtState model [("x", True)] (PO ObDel (Kn otherAgent Top))
+              == Left (Symbolic.UnknownAgent otherAgent))
+    , ("70 variables remain implicit", let
+          names = ["x" ++ show i | i <- [0 :: Int .. 69]]
+          spec = Symbolic.StateModelSpec names Top [(p, var "x0")]
+              [(agent, [])] [(var "x0", b), (Ng (var "x0"), a)]
+          in (Symbolic.compileStateModel spec >>= \m -> Symbolic.isTrueAtState m
+              [(name, True) | name <- names] (Conj [Ng knowsP, PO b knowsP])) == Right True)
+    ]
+  where
+    base = Symbolic.StateModelSpec ["x"] Top [(p, var "x")] [(agent, [])] [(Top, a)]
+    bad label spec = (label, isLeft (Symbolic.compileStateModel spec))
+    succeeds spec = case Symbolic.compileStateModel spec of Left _ -> False; Right _ -> True
+    badAssignment label assignment = (label, case Symbolic.compileStateModel base of
+        Left _ -> False
+        Right model -> isLeft (Symbolic.isTrueAtState model assignment Top))
