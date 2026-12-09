@@ -1,7 +1,7 @@
 # EPLMC
 
 EPLMC is a Haskell model checker for Epistemic Protocol Logic (EPL).
-Pinaki Chakraborty described the first version of EPLMC in his master’s
+The first version of EPLMC is described in my master’s
 dissertation at the Indian Statistical Institute,
 [*Multi-Agent Systems: Model-Checking in Logics of Protocols*](https://digitalcommons.isical.ac.in/masters-dissertations/5/).
 
