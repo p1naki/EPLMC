@@ -125,8 +125,6 @@ A query can also combine installation and observation. In the device example,
 the secret after protocol event 0 is installed and a bell is heard.
 [Worked protocol example](docs/Epistemic-Protocol-Logic.md#protocol-installation)
 
-## Haskell library
-
 For use in Haskell, `cabal repl eplmc-core` opens the explicit evaluator in
 GHCi. The symbolic evaluator is available with `cabal repl eplmc-symbolic`.
 
