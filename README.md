@@ -1,7 +1,11 @@
 # EPLMC
 
-EPLMC is a Haskell model checker for Epistemic Protocol Logic (EPL). It checks
-what an agent knows, what the agent learns from a public observation, and how
+EPLMC is a Haskell model checker for Epistemic Protocol Logic (EPL).
+Pinaki Chakraborty described the first version of EPLMC in his master’s
+dissertation at the Indian Statistical Institute,
+[*Multi-Agent Systems: Model-Checking in Logics of Protocols*](https://digitalcommons.isical.ac.in/masters-dissertations/5/).
+
+EPLMC checks what an agent knows, what the agent learns from a public observation, and how
 the answer changes when a new protocol determines which events to expect.
 For an introduction to the logic and its original paper, see the
 [guide to Epistemic Protocol Logic](docs/Epistemic-Protocol-Logic.md).
